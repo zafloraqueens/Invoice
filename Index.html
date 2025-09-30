@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Invoice Generator - Premium PDF</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.28/jspdf.plugin.autotable.min.js"></script>
+
+<style>
+* { margin:0; padding:0; box-sizing:border-box; }
+body { font-family: Arial, sans-serif; padding:15px; background:#f7f7f7; }
+.container { max-width:900px; width:100%; margin:auto; background:#fff; padding:20px; border-radius:8px; box-shadow:0 0 15px rgba(0,0,0,0.15); }
+h1 { font-size:32px; margin-bottom:5px; font-weight:bold; }
+h2 { font-size:16px; margin-bottom:15px; }
+.invoice-header, .bill-to { display:flex; justify-content:space-between; flex-wrap:wrap; margin-bottom:15px; }
+.invoice-header div, .bill-to div { flex:1 1 200px; }
+.box { border:1px solid #000; padding:10px; margin-bottom:10px; border-radius:6px; background:#e0e0e0; }
+label { display:block; margin:10px 0 5px; }
+table { width:100%; border-collapse: collapse; margin-bottom:15px; display:block; overflow-x:auto; }
+table, th, td { border:1px solid #000; }
+th, td { padding:8px; min-width:80px; }
+th { background:#f0f0f0; font-weight:bold; text-align:center; }
+td { text-align:left; }
+input[type=text], input[type=number], select { width:100%; max-width:150px; padding:5px; }
+.total-box { border:2px solid #000; padding:10px; text-align:right; font-weight:bold; background:#e0e0e0; border-radius:6px; }
+.footer { font-size:12px; margin-top:15px; border-top:1px solid #ccc; padding-top:10px; }
+.advanced, .extra-charge { margin-bottom:15px; }
+.btn { padding:10px 20px; cursor:pointer; background-color:#007bff; color:white; border:none; border-radius:4px; margin-top:10px; }
+.btn:hover { background-color:#0056b3; }
+.extra-charge { display:none; margin-top:10px; border:1px solid #ccc; padding:10px; border-radius:4px; background:#f9f9f9; }
+</style>
+</head>
+<body>
+<div class="container">
+
+<div class="invoice-header">
+    <div>
+        <img src="https://via.placeholder.com/100x50?text=Logo" alt="Logo">
+        <h1>Zoflora Queens</h1>
+        <h2>Norfolk Road, Wangford, NR34 8RF</h2>
+    </div>
+    <div class="box">
+        <strong>Invoice #: </strong><span id="invoiceNumber">108</span><br>
+        <strong>Date: </strong><span id="invoiceDate">23/09/25</span>
+    </div>
+</div>
+
+<div class="bill-to">
+    <strong>Bill To:</strong>
+    <div>Abode Retreats<br>18 Victoria Street<br>Southwold, IP18 6JF</div>
+</div>
+
+<label for="dateSelect">Select Tuesday Invoice Date:</label>
+<select id="dateSelect"></select>
+
+<table id="hoursTable">
+    <thead>
+        <tr>
+            <th>Date</th>
+            <th>Hours Worked (per person)</th>
+            <th>Total (£)</th>
+            <th>Notes / Extra</th>
+        </tr>
+    </thead>
+    <tbody></tbody>
+</table>
+
+<button class="btn" onclick="showExtraCharge()">Add Extra Charge</button>
+
+<div class="extra-charge" id="extraChargeDiv">
+    <label>Select Date for Extra Charge:</label>
+    <select id="extraDateSelect"></select>
+    <label>Description:</label>
+    <input type="text" id="freeDesc" placeholder="Custom description">
+    <label>Amount (£):</label>
+    <input type="number" id="freeAmount" value="0" min="0" step="0.01">
+</div>
+
+<div class="total-box">Total: £<span id="weeklyTotal">0</span></div>
+
+<div class="advanced">
+    <button class="btn" onclick="toggleAdvanced()">Master Edit</button>
+    <div id="advancedSettings" style="display:none; margin-top:10px;">
+        Hourly Rate: £<input type="text" id="hourlyRate" value="18"><br><br>
+        Payee: <input type="text" id="payee" value="Adrian Worley"><br>
+        Account Number: <input type="text" id="account" value="85896558"><br>
+        Sort Code: <input type="text" id="sort" value="60-83-71"><br>
+    </div>
+</div>
+
+<button class="btn" onclick="unlockFields()">Edit Hours (Password required)</button>
+<button class="btn" onclick="generatePDF()">Generate PDF</button>
+
+<div class="footer">
+    Terms & Conditions:<br>
+    Payment due following Tuesday<br>
+    Payee: <span id="footerPayee">Adrian Worley</span> | Account: <span id="footerAccount">85896558</span> | Sort code: <span id="footerSort">60-83-71</span>
+</div>
+
+</div>
+
+<script>
+const startInvoice = 107;
+const lastTuesday = new Date(2025,8,16);
+const hourlyRateInput = document.getElementById('hourlyRate');
+const invoiceDateSpan = document.getElementById('invoiceDate');
+const invoiceNumberSpan = document.getElementById('invoiceNumber');
+const weeklyTotalSpan = document.getElementById('weeklyTotal');
+const tbody = document.querySelector("#hoursTable tbody");
+const freeAmountInput = document.getElementById('freeAmount');
+const freeDescInput = document.getElementById('freeDesc');
+const extraDateSelect = document.getElementById('extraDateSelect');
+
+function formatDateWithDay(d){
+    const days = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
+    return days[d.getDay()] + ' ' + d.toISOString().slice(0,10).split('-').reverse().join('/');
+}
+
+function populateDateSelect(){
+    const select=document.getElementById('dateSelect');
+    for(let i=0;i<52;i++){
+        const tuesday=new Date(lastTuesday);
+        tuesday.setDate(lastTuesday.getDate() + i*7);
+        const opt=document.createElement('option');
+        opt.value=tuesday.toISOString();
+        opt.text=formatDateWithDay(tuesday);
+        select.appendChild(opt);
+    }
+    select.selectedIndex=0;
+    updateInvoice();
+    select.addEventListener('change',updateInvoice);
+}
+
+function updateInvoice(){
+    const selectedTuesday=new Date(document.getElementById('dateSelect').value);
+    invoiceDateSpan.textContent = formatDateWithDay(selectedTuesday);
+    const invoiceNum=startInvoice + Math.floor((selectedTuesday-lastTuesday)/(7*24*60*60*1000));
+    invoiceNumberSpan.textContent=invoiceNum;
+
+    tbody.innerHTML="";
+    for(let i=6;i>=0;i--){
+        const rowDate=new Date(selectedTuesday);
+        rowDate.setDate(selectedTuesday.getDate()-i);
+        const tr=document.createElement('tr');
+
+        const tdDate=document.createElement('td'); tdDate.textContent=formatDateWithDay(rowDate);
+        const tdHours=document.createElement('td');
+        const input=document.createElement('input'); input.type="text"; input.value="0"; input.disabled=true;
+        input.oninput=updateTable; tdHours.appendChild(input);
+
+        const tdTotal=document.createElement('td'); tdTotal.textContent="0";
+        const tdNotes=document.createElement('td'); tdNotes.textContent="";
+
+        tr.appendChild(tdDate); tr.appendChild(tdHours); tr.appendChild(tdTotal); tr.appendChild(tdNotes);
+        tbody.appendChild(tr);
+    }
+    updateTable(); populateExtraDateSelect();
+}
+
+function updateTable(){
+    let totalWeek=0;
+    Array.from(tbody.rows).forEach((row,i)=>{
+        if(i%2===0) row.style.background="#f7f7f7"; else row.style.background="#ffffff";
+        const hours=parseFloat(row.cells[1].firstChild.value)||0;
+        const rate=parseFloat(hourlyRateInput.value)||18;
+        const total=hours*2*rate;
+        row.cells[2].textContent=total.toFixed(2);
+        totalWeek+=total;
+    });
+    const freeAmt=parseFloat(freeAmountInput.value)||0;
+    if(freeAmt>0){
+        Array.from(tbody.rows).forEach(row=>{
+            if(row.cells[0].textContent===extraDateSelect.value){
+                row.cells[3].textContent=freeDescInput.value + " £" + freeAmt.toFixed(2);
+            }
+        });
+        totalWeek+=freeAmt;
+    }
+    weeklyTotalSpan.textContent=totalWeek.toFixed(2);
+}
+
+function showExtraCharge(){
+    document.getElementById('extraChargeDiv').style.display='block';
+    freeDescInput.disabled=false;
+    freeAmountInput.disabled=false;
+    freeAmountInput.addEventListener('input',updateTable);
+    populateExtraDateSelect();
+}
+
+function populateExtraDateSelect(){
+    extraDateSelect.innerHTML="";
+    Array.from(tbody.rows).forEach(r=>{
+        const opt=document.createElement('option'); opt.value=r.cells[0].textContent; opt.textContent=r.cells[0].textContent;
+        extraDateSelect.appendChild(opt);
+    });
+}
+
+function toggleAdvanced(){ const adv=document.getElementById('advancedSettings'); adv.style.display=adv.style.display==="none"?"block":"none"; }
+
+function unlockFields(){
+    const pwd = prompt("Enter password to edit invoice:");
+    if(pwd==="Aaabcd1576"){ Array.from(tbody.querySelectorAll('input')).forEach(inp=>inp.disabled=false); alert("Invoice unlocked!"); }
+    else alert("Incorrect password!");
+}
+
+function generatePDF(){
+    updateTable();
+    const { jsPDF } = window.jspdf;
+    const doc=new jsPDF();
+    let y=20;
+
+    // Watermark
+    doc.setTextColor(200,200,200);
+    doc.setFontSize(50);
+    doc.text("Zoflora Queens",105,150,{align:"center"});
+    doc.setTextColor(0,0,0);
+
+    doc.setFontSize(26); doc.setFont("helvetica","bold"); doc.text("Zoflora Queens",20,y);
+    doc.setFontSize(12); doc.setFont("helvetica","normal"); doc.text("Norfolk Road, Wangford, NR34 8RF",20,y+7);
+    doc.setFontSize(20); doc.setFont("helvetica","bold"); doc.setTextColor(0,0,255); doc.text("INVOICE",150,y);
+
+    doc.setFontSize(12); doc.setFont("helvetica","normal");
+    doc.text("Invoice #: "+invoiceNumberSpan.textContent,150,y+10);
+    doc.text("Date: "+invoiceDateSpan.textContent,150,y+17);
+
+    y+=35;
+    doc.setFont("helvetica","bold"); doc.text("Bill To:",20,y); doc.setFont("helvetica","normal");
+    doc.text("Abode Retreats",20,y+7);
+    doc.text("18 Victoria Street",20,y+14);
+    doc.text("Southwold, IP18 6JF",20,y+21);
+
+    y+=35;
+    const tableBody = Array.from(tbody.rows).map(r=>[
+        r.cells[0].textContent,
+        r.cells[1].firstChild.value,
+        r.cells[2].textContent,
+        r.cells[3].textContent
+    ]);
+
+    doc.autoTable({
+        startY:y,
+        head:[['Date','Hours Worked (per person)','Total (£)','Notes / Extra']],
+        body:tableBody,
+        styles:{cellWidth:'wrap', halign:'center'},
+        headStyles:{fillColor:[220,220,220], textColor:0, fontStyle:'bold'},
+        columnStyles:{1:{halign:'right'},2:{halign:'right'}},
+        alternateRowStyles:{fillColor:[245,245,245]},
+        tableWidth:'auto'
+    });
+
+    y=doc.lastAutoTable.finalY + 10;
+    doc.setFontSize(14); doc.setFont("helvetica","bold"); doc.setTextColor(0,0,0);
+    doc.text("Weekly Total: £"+weeklyTotalSpan.textContent,150,y);
+
+    y+=10; doc.setFontSize(10); doc.setFont("helvetica","normal"); doc.text(`Terms & Conditions: Payment due following Tuesday. Payee: ${document.getElementById('payee').value} | Account: ${document.getElementById('account').value} | Sort code: ${document.getElementById('sort').value}`,20,y+10);
+
+    doc.save(`Invoice_${invoiceNumberSpan.textContent}.pdf`);
+}
+
+hourlyRateInput.addEventListener('input',updateTable);
+populateDateSelect();
+</script>
+</body>
+</html>
